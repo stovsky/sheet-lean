@@ -238,16 +238,12 @@ def load (o : Outline V) : Option (State V) :=
     else none
   else none
 
+@[reducible] def engine : Engine where
+  State := State
+  load := load
+  edit := edit
+  next := next
+  store := store
+  read := read
+
 end Sheet.Impl
-
-namespace Sheet
-
-@[reducible] def impl : Engine where
-  State := Impl.State
-  load := Impl.load
-  edit := Impl.edit
-  next := Impl.next
-  store := Impl.store
-  read := Impl.read
-
-end Sheet

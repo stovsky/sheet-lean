@@ -7,6 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 root=$PWD
+export LC_ALL=C  # so that files are always linked in the same order
 tools=$root/.tools
 version=$(sed 's/.*:v//' lean-toolchain)
 prefix=$(lean --print-prefix)
@@ -37,14 +38,17 @@ if [ ! -d "$tools/lean4/src/runtime" ]; then
 fi
 [ "$(git -C "$tools/lean4" rev-parse HEAD)" = "$runtime_commit" ] || { echo "unexpected runtime source"; exit 1; }
 
-cc="$tools/wasi-sdk/bin/clang --target=wasm32-wasip1 -O2 -ffunction-sections -fdata-sections"
-cxx="$tools/wasi-sdk/bin/clang++ --target=wasm32-wasip1 -O2 -ffunction-sections -fdata-sections -std=c++20"
+cc="$tools/wasi-sdk/bin/clang --target=wasm32-wasip1 -O2 -DNDEBUG -ffunction-sections -fdata-sections -ffile-prefix-map=$tools/= -ffile-prefix-map=$root/="
+cxx="$tools/wasi-sdk/bin/clang++ --target=wasm32-wasip1 -O2 -DNDEBUG -ffunction-sections -fdata-sections -ffile-prefix-map=$tools/= -ffile-prefix-map=$root/= -std=c++20"
 # our config.h must be found before Lean's, so Lean's headers are copied next to it
 out=$tools/wasm-$version
 inc=$out/include
-mkdir -p "$inc/lean" "$out/core" "$out/runtime" "$out/app"
-cp "$prefix/include/lean/lean.h" "$prefix/include/lean/version.h" wasm/include/lean/config.h "$inc/lean/"
-cp wasm/include/compat.h wasm/include/githash.h "$inc/"
+app=$root/.lake/wasm
+mkdir -p "$inc/lean" "$out/core" "$out/runtime" "$app"
+for f in "$prefix/include/lean/lean.h" "$prefix/include/lean/version.h" wasm/include/lean/config.h; do
+  cmp -s "$f" "$inc/lean/${f##*/}" || cp "$f" "$inc/lean/"
+done
+for f in wasm/include/compat.h wasm/include/githash.h; do cmp -s "$f" "$inc/${f##*/}" || cp "$f" "$inc/"; done
 
 # ---- Lean's core library (once per version) ----
 if [ ! -f "$out/libcore.a" ]; then
@@ -67,23 +71,21 @@ fi
 # ---- Lean's runtime (once per version) ----
 if [ ! -f "$out/libruntime.a" ]; then
   echo "compiling Lean's runtime to wasm"
-  for f in object alloc mpz mpn utf8 hash apply exception interrupt byteslice platform debug; do
-    $cxx -fignore-exceptions -include compat.h -I"$inc" -I"$tools/lean4/src" \
-      -c "$tools/lean4/src/runtime/$f.cpp" -o "$out/runtime/$f.o" &
-  done
-  wait
+  echo object alloc mpz mpn utf8 hash apply exception interrupt byteslice platform debug | tr ' ' '\n' |
+    CXX=$cxx INC=$inc OUT=$out SRC=$tools/lean4/src xargs -P "$jobs" -n 1 sh -c \
+      '$CXX -w -fignore-exceptions -include compat.h -I"$INC" -I"$SRC" -c "$SRC/runtime/$1.cpp" -o "$OUT/runtime/$1.o"' sh
   "$tools/wasi-sdk/bin/llvm-ar" rcs "$out/libruntime.a.tmp" "$out"/runtime/*.o
   mv "$out/libruntime.a.tmp" "$out/libruntime.a"
 fi
 
 # ---- The engine and the app ----
-lake build App
-rm -f "$out"/app/*.o
-for f in $(cd .lake/build/ir && find App.c App Sheet.c Sheet -name '*.c'); do
-  $cc -I"$inc" -c ".lake/build/ir/$f" -o "$out/app/$(echo "${f%.c}" | tr / .).o" &
-done
-$cxx -I"$inc" -c wasm/glue.cpp -o "$out/app/glue.o" &
-wait
+lake build Sheet App
+rm -f "$app"/*.o
+$cxx -I"$inc" -c wasm/glue.cpp -o "$app/glue.o"
+# only modules that still have a source file: lake leaves old C files behind
+find App.lean App Sheet.lean Sheet -name '*.lean' | sed 's/\.lean$//' | sort |
+  CC=$cc INC=$inc OUT=$app xargs -P "$jobs" -n 1 sh -c \
+    '$CC -I"$INC" -c ".lake/build/ir/$1.c" -o "$OUT/$(echo "$1" | tr / .).o"' sh
 $cxx -mexec-model=reactor -Wl,--gc-sections -Wl,--strip-all -Wl,-z,stack-size=8388608 -Wl,--stack-first \
-  "$out"/app/*.o "$out/libruntime.a" "$out/libcore.a" -o web/sheet.wasm
+  "$app"/*.o "$out/libruntime.a" "$out/libcore.a" -o web/sheet.wasm
 echo "web/sheet.wasm: $(wc -c < web/sheet.wasm | tr -d ' ') bytes, $(gzip -9 -c web/sheet.wasm | wc -c | tr -d ' ') compressed"

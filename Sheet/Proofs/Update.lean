@@ -199,12 +199,12 @@ structure Done (s : Sheet) (old : Cell → Option Value) (was : Cell → Bool) (
   finished : ∀ c, st.isDirty c = true → st.needOf c = 0
 
 theorem settle_none {s₀ : Sheet} {limit : Nat} {st st₁ : State Value} {log : List Cell}
-    (h : next st = (none, st₁)) : settle impl s₀ (limit + 1) st log = (st₁, log) := by
+    (h : next st = (none, st₁)) : settle engine s₀ (limit + 1) st log = (st₁, log) := by
   simp only [settle, h]
 
 theorem settle_some {s₀ : Sheet} {limit : Nat} {st st₁ : State Value} {log : List Cell} {c : Cell}
-    (h : next st = (some c, st₁)) : settle impl s₀ (limit + 1) st log =
-      settle impl s₀ limit (store st₁ c (s₀.compute c st₁.shown)) (c :: log) := by
+    (h : next st = (some c, st₁)) : settle engine s₀ (limit + 1) st log =
+      settle engine s₀ limit (store st₁ c (s₀.compute c st₁.shown)) (c :: log) := by
   simp only [settle, h]; rfl
 
 theorem settle_ok {s₀ s : Sheet} (hs : Sheet.Same s₀ s) {old : Cell → Option Value} {was : Cell → Bool}
@@ -212,7 +212,7 @@ theorem settle_ok {s₀ s : Sheet} (hs : Sheet.Same s₀ s) {old : Cell → Opti
     (de : Delta s old was st log) (nodup : log.Nodup) (need : ∀ c ∈ log, st.needOf c ≠ 0)
     (cells : ∀ c ∈ log, c < s.size) (low : ∀ c ∈ log, st.levelOf c ≤ st.cursor)
     (enough : limit + log.length = s.size) :
-    ∃ st' log', settle impl s₀ limit st log = (st', log') ∧ Done s old was st' log' := by
+    ∃ st' log', settle engine s₀ limit st log = (st', log') ∧ Done s old was st' log' := by
   induction limit generalizing st log with
   | zero =>
     refine ⟨st, log, rfl, inv, fl, de, nodup, need, fun c hc => ?_⟩

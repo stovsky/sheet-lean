@@ -1,5 +1,5 @@
 import Sheet.Engine
-import Sheet.Proofs.Scratch
+import Sheet.Facts
 
 /-!
 # Counting reasons

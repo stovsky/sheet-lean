@@ -19,3 +19,12 @@ root = "Tests.FuzzMain"
 [[lean_exe]]
 name = "bench"
 root = "Tests.Bench"
+
+[[lean_exe]]
+name = "unit"
+root = "Tests.Unit"
+
+# the claim without its proof, for scripts/check.sh
+[[lean_lib]]
+name = "Challenge"
+srcDir = "scripts"

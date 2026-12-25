@@ -34,7 +34,7 @@ theorem Done.right_of_moved {s : Sheet} {old : Cell → Option Value} {was : Cel
 /-! ## The session after `k` updates -/
 
 section
-variable {s : Sheet} {x : Session impl} (hx : Session.start impl s = some x) (updates : Nat → List (Edit Value))
+variable {s : Sheet} {x : Session engine} (hx : Session.start engine s = some x) (updates : Nat → List (Edit Value))
 include hx
 
 theorem start_done : ∃ old was, x.loaded = s ∧ Done s old was x.state x.recomputed := by
@@ -63,7 +63,7 @@ theorem after_done (k : Nat) : (x.after updates k).loaded = s ∧
         (State.isDirty (x.after updates k).state) (x.after updates (k + 1)).state
         (x.after updates (k + 1)).recomputed := by
       simp only [Session.after, Session.update, Session.settled, h1]
-      rw [show settle impl s s.size (impl.edit (x.after updates k).state (updates k)) [] = (st', log') from g1]
+      rw [show settle engine s s.size (engine.edit (x.after updates k).state (updates k)) [] = (st', log') from g1]
       exact g2
     exact ⟨h1, ⟨_, _, this⟩, fun i hi => by cases hi; exact this⟩
 
@@ -147,7 +147,7 @@ theorem changed_between (k : Nat) : ∀ j, j < k → ∀ c ∈ (x.after updates 
 
 end
 
-theorem impl_correct : Correct impl where
+theorem engine_correct : Correct engine where
   loads s := by
     constructor
     · rintro ⟨x, hx⟩

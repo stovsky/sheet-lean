@@ -1,10 +1,4 @@
 import Sheet.Spec
-import Sheet.Engine
-import Sheet.Proofs.Scratch
-import Sheet.Proofs.Need
-import Sheet.Proofs.Queue
-import Sheet.Proofs.Update
-import Sheet.Proofs.Edit
-import Sheet.Proofs.Load
-import Sheet.Proofs.History
+import Sheet.Facts
+import Sheet.Sanity
 import Sheet.Verified

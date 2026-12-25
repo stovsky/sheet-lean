@@ -112,15 +112,45 @@ def loadTimes (big : Nat) : IO Unit := do
     fulls := fulls.push (t2 - t1)
   IO.println s!"Loading the grid ({s.size} cells) takes {ms (median loads)} ms, against {ms (median fulls)} ms for one full pass."
 
-def main (args : List String) : IO Unit := do
+/-- Generous limits, for `scripts/check.sh`. An engine can satisfy every theorem and still be slow,
+because the theorems count computed cells and not the bookkeeping around them. -/
+def gate : IO UInt32 := do
+  let big := 100000
+  let mut bad := 0
+  for r in ← rows big do
+    -- how many times slower than a full pass this update may be, times 100
+    let limit := if r.computed ≤ 100 && !r.name.startsWith "one big SUM" then 5 else if r.computed ≤ 100 then 500 else 1500
+    if r.updateNs * 100 > r.fullNs * limit then
+      bad := bad + 1
+      IO.println s!"speed: {r.name}: {ms r.updateNs} ms against {ms r.fullNs} ms for a full pass"
+  -- load, then hide and show everything
+  let s := grid (big / 100) 100
+  let t0 ← IO.monoNanosNow
+  let some x := Session.start verified.engine s | throw (.userError "load")
+  let x := x.update ((List.range s.size).map .hide)
+  let x := x.update ((List.range s.size).map .show)
+  if x.loaded.size ≠ s.size then throw (.userError "size")
+  let t1 ← IO.monoNanosNow
+  if (fullPass s).size ≠ s.size then throw (.userError "size")
+  let t2 ← IO.monoNanosNow
+  if t1 - t0 > 100 * (t2 - t1) then
+    bad := bad + 1
+    IO.println s!"speed: loading, hiding and showing {s.size} cells: {ms (t1 - t0)} ms against {ms (t2 - t1)} ms for a full pass"
+  if bad = 0 then IO.println s!"speed: one edit in {big} cells is far faster than a full pass, and nothing is far slower"
+  return if bad = 0 then 0 else 1
+
+def main (args : List String) : IO UInt32 := do
+  if args == ["gate"] then return ← gate
   let big := (args[0]?.bind String.toNat?).getD 100000
   IO.println "| Update | Cells | Recomputed | Engine (ms) | Full pass (ms) | |"
   IO.println "|---|---:|---:|---:|---:|---|"
   for r in ← rows big do
-    let verdict := if r.updateNs ≤ r.fullNs then s!"{r.fullNs / max 1 r.updateNs}x faster"
+    let ratio := r.fullNs * 10 / max 1 r.updateNs
+    let verdict := if ratio ≥ 100 then s!"{ratio / 10}x faster" else if ratio ≥ 10 then s!"{ratio / 10}.{ratio % 10}x faster"
       else s!"**{r.updateNs / max 1 r.fullNs}.{r.updateNs * 10 / max 1 r.fullNs % 10}x slower**"
     IO.println s!"| {r.name} | {r.cells} | {r.computed} | {ms r.updateNs} | {ms r.fullNs} | {verdict} |"
   loadTimes big
+  return 0
 
 end Sheet.Bench
 

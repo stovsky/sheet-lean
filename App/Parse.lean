@@ -135,7 +135,7 @@ def atom : (limit : Nat) → List Token → Except String (Formula × List Token
   | _, .num n :: ts => return (.num n, ts)
   | _, .ref c r :: ts => return (.cell (← find c r), ts)
   | limit + 1, .sym "-" :: ts => do
-    let (a, ts) ← expr limit 3 ts
+    let (a, ts) ← atom limit ts  -- so `-7/2` is `(-7)/2`
     return (.op .sub (.num 0) a, ts)
   | limit + 1, .sym "(" :: ts => do
     let (a, ts) ← expr limit 0 ts
