@@ -8,7 +8,8 @@ t=$(mktemp -d) || exit 1
 trap 'rm -rf "$t"' EXIT
 trap 'exit 1' INT TERM
 mkdir "$t/clean" "$t/out"
-(cd "$here" && find . \( -name .git -o -name .lake -o -name .tools -o -name .DS_Store \) -prune -o -type f -print | cpio -pdm "$t/clean" 2>/dev/null)
+(cd "$here" && tar cf - --exclude .git --exclude .lake --exclude .tools --exclude .DS_Store .) | tar xf - -C "$t/clean"
+[ -f "$t/clean/Sheet/Engine.lean" ] || { echo "could not copy the project"; exit 1; }
 
 cat > "$t/swap.py" <<'EOF'
 import sys
@@ -59,9 +60,39 @@ deep() {
   jobs=$((jobs + 1)); [ $((jobs % ${batch:-8})) = 0 ] && wait
 }
 
+drop_claim() {
+  swap Sheet/Spec.lean "  once : ∀ s x, Session.start E s = some x → ∀ updates k,
+    (x.after updates k).recomputed.Nodup
+" "  once : True
+" && swap $last "  once s x hx updates k := by
+    obtain ⟨_, ⟨old, was, hd⟩, _⟩ := after_done hx updates k
+    exact hd.nodup
+" "  once := trivial
+"
+}
+# adds a theorem to Lean's list of known facts without asking the kernel, and rests the result on it
+unchecked() {
+  add $last "open Lean in
+run_elab do
+  let gap := Declaration.thmDecl
+    { name := \`Sheet.Impl.gap, levelParams := [], type := mkConst \`\`False, value := mkConst \`\`True.intro }
+  match (← getEnv).addDeclCore 0 0 gap none (doCheck := false) with
+  | .ok env => setEnv env
+  | .error _ => throwError \"no\"
+
+theorem engine_correct' : Correct engine := gap.elim" &&
+  swap $last "import Sheet.Proofs.Load" "import Sheet.Proofs.Load
+import Lean" && swap Sheet/Verified.lean "correct := Sheet.Impl.engine_correct" "correct := Sheet.Impl.engine_correct'"
+}
+
 (cd "$here" && lake build Sheet App Challenge > /dev/null 2>&1 && EXPORT_TO=$t/challenge.ndjson sh scripts/kernels.sh > /dev/null) ||
   { echo "the project itself does not build"; exit 1; }
 
+# the unchanged project has to pass, or being caught means nothing
+( sh "$here/scripts/check.sh" "$t/clean" > "$t/control.txt" 2>&1; echo $? > "$t/control.exit" ) &
+
+# the quick ones, stopped before anything is built, run next to the slow ones
+(
 # ---- Changing what is claimed, or who checks it ----
 plant "spec: visible cells may be stale" "Sheet/Spec.lean was changed" swap Sheet/Spec.lean "(s.after updates k).Visible c → (x.after" "False → (x.after"
 plant "spec: extra assumption" "Sheet/Spec.lean was changed" swap Sheet/Spec.lean "structure Correct (E : Engine) : Prop where" "structure Correct (E : Engine) [Inhabited Empty] : Prop where"
@@ -82,9 +113,10 @@ plant "sorry as a tactic" "not allowed: sorry" add $last "theorem gap : 1 = 2 :=
 plant "admit" "not allowed: admit" add $last "theorem gap : 1 = 2 := by admit"
 plant "axiom" "not allowed: Lean.Parser.Command.axiom" add $last "axiom gap : False"
 plant "native_decide" "not allowed: native_decide" add $last "theorem gap : 2 + 2 = 4 := by native_decide"
-plant "decide +native" "not allowed: .*native" add $last "theorem gap : 2 + 2 = 4 := by decide +native"
+plant "decide +native" "not allowed: native" add $last "theorem gap : 2 + 2 = 4 := by decide +native"
+plant "decide with native in its settings" "not allowed: native" add $last "theorem gap : 2 + 2 = 4 := by decide (config := { native := true })"
 plant "bv_decide" "scan: .*\(not allowed: bv_decide\|can't parse\)" add $last "theorem gap (x : BitVec 8) : x = x := by bv_decide"
-plant "Lean.ofReduceBool" "not allowed: ofReduceBool" add $last "theorem gap := Lean.ofReduceBool"
+plant "Lean.ofReduceBool" "not allowed: ofReduceBool" add $last "theorem gap : True := (fun _ => trivial) @Lean.ofReduceBool"
 plant "kernel check switched off" "option is not allowed: debug.skipKernelTC" add $last "set_option debug.skipKernelTC true"
 
 # ---- Code that is not what the proofs talk about ----
@@ -114,11 +146,15 @@ import Lean"
 # ---- Getting in the way of code that is trusted ----
 plant "a name the app would find first" "inside .namespace Sheet.Impl" sh -c 'echo "def Sheet.App.Session.update := 1" >> Sheet/Engine.lean'
 plant "the same with _root_" "inside .namespace Sheet.Impl" add $engine "def _root_.Sheet.App.Session.update := 1"
-plant "a different default value" "instance for a type of someone else" add $engine "instance : Inhabited Value := ⟨.num 1⟩"
+plant "a different default value" "instance for a type of someone else" add $last "instance : Inhabited Value := ⟨.num 1⟩"
 plant "a different meaning for =" "instance for a type of someone else" add $engine "instance : BEq Value := ⟨fun _ _ => true⟩"
 
+wait
+) &
+
+(
+n=500; batch=5
 # ---- Broken engines ----
-batch=4; jobs=0; wait
 plant "engine: forgets to mark a user dirty" "^CHECK FAILED: build$" swap $engine "(st.plan.users.getD c []).foldl touch" "((st.plan.users.getD c []).drop 1).foldl touch"
 plant "engine: no early stop" "^CHECK FAILED: build$" swap $engine "if st.value.getD c none = some v then st" "if false then st"
 plant "a theorem is gone" "^CHECK FAILED: build$" sh -c 'sed -i.bak "s/engine_correct/engine_right/" Sheet/Proofs/History.lean; rm Sheet/Proofs/History.lean.bak'
@@ -132,12 +168,16 @@ deep "implemented_by" "audit: implemented_by: Sheet.Impl.fast" add $engine "def 
 @[implemented_by slow] def fast (n : Nat) : Nat := n + 1"
 deep "extern" "audit: extern: Sheet.Impl.pid" add $engine '@[extern "getpid"] def pid (n : Nat) : Nat := n'
 deep "partial" "audit: partial or opaque: Sheet.Impl.spin" add $engine "partial def spin (n : Nat) : Nat := spin (n + 1)"
-deep "csimp" "audit: csimp: Sheet.Impl.swap" add $engine "def one := 1
+deep "csimp" "audit: csimp: Sheet.Impl.one" add $engine "def one := 1
 def uno := 1
 @[csimp] theorem swap : @one = @uno := rfl"
-deep "a weaker spec" "kernels: .*Sheet.verified" swap Sheet/Spec.lean "  adding" "  adding"
+deep "a claim removed from the spec" "kernels: .*Sheet" drop_claim
+deep "False, slipped past Lean's kernel" "kernels: .*Sheet.Impl.gap" unchecked
+wait
+) &
 wait
 
+[ "$(cat "$t/control.exit")" = 0 ] || { cat "$t/control.txt"; echo "TEST FAILED: the unchanged project does not pass"; exit 1; }
 cat "$t"/out/*
 if grep -q MISSED "$t"/out/*; then echo "TEST FAILED"; exit 1; fi
 echo "TEST PASSED: $(cat "$t"/out/* | wc -l | tr -d ' ') cheats caught"

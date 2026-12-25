@@ -35,7 +35,7 @@ def bannedWords : List String :=
   ["sorry", "admit", "native_decide", "bv_decide", "bv_check", "run_tac", "by_elab", "elab_term", "run_cmd", "run_elab",
    "run_meta", "unsafe", "partial", "opaque", "axiom", "extern", "implemented_by", "csimp", "export",
    "builtin_init", "sorryAx", "ofReduceBool", "ofReduceNat", "trustCompiler", "lcProof", "dbg_trace", "include_str",
-   "unsafeCast", "unsafeIO", "unsafeBaseIO", "unsafeEIO", "ptrAddrUnsafe", "skipKernelTC", "decide_native", "+native"]
+   "unsafeCast", "unsafeIO", "unsafeBaseIO", "unsafeEIO", "ptrAddrUnsafe", "skipKernelTC", "native"]
 
 partial def nodes (s : Syntax) : Array Syntax := s.getArgs.foldl (fun a t => a ++ nodes t) #[s]
 
@@ -65,7 +65,6 @@ def checkCommand (cmd : Syntax) : Array String := Id.run do
         bad := bad.push s!"this attribute is not allowed: {text n}"
     if k == ``Command.set_option || k == ``Term.set_option || k == ``Tactic.set_option then
       unless allowedOptions.contains n[1].getId do bad := bad.push s!"this option is not allowed: {n[1].getId}"
-    if (toString k).splitOn "native" |>.length |> (· > 1) then bad := bad.push s!"not allowed: {text n}"
     -- `deriving` runs Lean's own code only, but keep to the usual ones
     if k == ``Command.optDeriving || k == ``Command.deriving then
       for w in words n do
