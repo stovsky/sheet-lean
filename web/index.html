@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verified spreadsheet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3'%3E%3Cpath fill='%235a1033' d='M0 0h3v3H0z'/%3E%3Cpath fill='%23ffe14d' d='M1 1h1v1H1z'/%3E%3C/svg%3E">
+<meta name="claude:search" content="A small spreadsheet that recomputes only what it has to. Change a price or the number of guests in a sample wedding budget, and the cells that were recomputed turn yellow, with a count. The engine is written and proved correct in Lean and runs in the browser. Wine red and highlighter yellow, with a map of the whole sheet. Also called an incremental or formally verified spreadsheet demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Young+Serif&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --paper:light-dark(#fff,#1d1016);--ink:light-dark(#260814,#f8e9ee);--soft:light-dark(#75505f,#c3a0ad);
+  --rule:light-dark(#ecdce2,#3b2530);--blush:light-dark(#fbedf1,#2b1821);--typed:light-dark(#9c1449,#ff9dbd);
+  --wine:#5a1033;--wine-ink:#fff;--wine-soft:#eebfce;--dot:#8b3c60;--mark:#ffe14d;--mark-ink:#260814}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;min-height:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Figtree,"Avenir Next","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1,h2{font:400 clamp(27px,3.4vw,44px)/1.08 "Young Serif",Georgia,serif;margin:0;text-wrap:balance}
+h2{font-size:clamp(25px,2.6vw,34px)}
+p{margin:0;max-width:66ch}
+button,input{font:inherit;color:inherit;border-radius:6px}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:3px solid var(--mark);outline-offset:1px;box-shadow:0 0 0 1px var(--mark-ink)}
+
+/* the wine-red half: what just happened */
+#top{background:var(--wine);color:var(--wine-ink);padding:22px max(16px,3vw) 20px;display:flex;flex-direction:column;gap:14px}
+#tries{display:flex;flex-wrap:wrap;gap:8px}
+#tries button{min-height:44px;padding:8px 14px;border:1.5px solid var(--wine-soft);line-height:1.2;text-align:left}
+#tries button:hover{background:#73204a}
+#count{font-weight:600;font-size:clamp(20px,2.1vw,28px);line-height:1.35}
+#count b{background:var(--mark);color:var(--mark-ink);padding:0 .28em;border-radius:4px;display:inline-block;min-width:2.2em;text-align:center}
+#why{color:var(--wine-soft);min-height:4.5em}
+#map{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 10px}
+#map button{display:grid;grid-template-columns:repeat(11,1fr);gap:1px;align-content:start}
+#map button.all{grid-column:1/-1;grid-template-columns:repeat(47,1fr)}
+#map i{background:var(--dot);aspect-ratio:1;border-radius:1px}
+#map i.off{background:none;box-shadow:inset 0 0 0 1px var(--dot)}
+#map span{grid-column:1/-1;grid-row:5;font-size:13px;line-height:1.5;color:var(--wine-soft);text-align:left;display:none}
+
+/* the sheet */
+#sheet{display:flex;flex-direction:column}
+#bar{display:flex;gap:8px;align-items:center;padding:10px max(16px,2vw)}
+#bar label{flex:none;width:3.2em;font-weight:600}
+#bar input{flex:1;height:44px;padding:0 10px;border:1.5px solid var(--soft);background:var(--paper)}
+#bar button{flex:none;height:44px;padding:0 13px;border:1.5px solid var(--soft)}
+#bar button:disabled{opacity:.4;cursor:default}
+#bar button[type=submit]{background:var(--wine);border-color:var(--wine);color:var(--wine-ink)}
+#big{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--rule)}
+#big button{padding:7px max(10px,1vw) 8px;border:solid var(--rule);border-width:0 1px 1px 0;border-radius:0;text-align:left}
+#big span{display:block;font-size:14px;line-height:1.3;color:var(--soft)}
+#big b{font-weight:600;font-size:20px;line-height:1.35}
+#scroll{overflow:auto;height:max(300px,56vh);overscroll-behavior:auto;position:relative}
+table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;font-size:15px}
+thead th{position:sticky;top:0;z-index:1;background:var(--paper);border-bottom:1.5px solid var(--soft);font-weight:600;font-size:14px;padding:6px 8px;text-align:right}
+th:first-child{text-align:left;width:34%;padding-left:max(16px,2vw)}
+tbody th{font-weight:400;padding-block:6px;line-height:1.25;border-bottom:1px solid var(--rule);overflow-wrap:break-word}
+td{padding:0;border:solid var(--rule);border-width:0 0 1px 1px;height:40px}
+td button{display:block;width:100%;height:100%;min-height:40px;padding:4px 8px;text-align:right;border-radius:0}
+.sec>*{background:var(--blush);font-weight:600}
+.typed,#big .typed b{color:var(--typed);font-weight:600}
+.on{box-shadow:inset 0 0 0 2.5px var(--typed)}
+.none .g{display:none}
+.lit,#map i.lit{background:var(--mark);color:var(--mark-ink);animation:mark .28s backwards}
+#big .lit span,#big .lit b{color:var(--mark-ink)}
+td .lit:focus-visible,#big .lit:focus-visible{outline-color:var(--wine)}
+@keyframes mark{from{background:var(--from,transparent)}}
+#map i{--from:var(--dot)}
+
+/* below */
+.band{padding:clamp(30px,4vw,56px) max(16px,5vw)}
+.band>*{max-width:1160px;margin-inline:auto}
+#race{background:var(--blush)}
+#race p{max-width:none;margin-top:10px}
+#runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:28px;margin-top:22px}
+#runs button{min-height:44px;padding:8px 16px;background:var(--wine);color:var(--wine-ink)}
+.res{min-height:10em;padding-top:12px}
+.res div{position:relative;margin-bottom:8px}
+.res span{display:flex;justify-content:space-between;gap:10px}
+.res i{display:block;height:12px;min-width:2px;background:var(--soft);border-radius:2px}
+.res .us i{background:var(--mark);box-shadow:inset 0 0 0 1px var(--mark-ink)}
+#facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:28px 48px}
+#facts ul{margin:12px 0 0;padding-left:1.1em}#facts li{margin-bottom:8px;max-width:62ch}
+
+@media(min-width:900px){
+  #demo{display:grid;grid-template:minmax(0,1fr)/minmax(0,5fr) minmax(0,7fr);height:max(620px,min(100vh,900px))}
+  #top{padding:clamp(24px,3vw,44px) clamp(22px,2.6vw,44px);gap:18px;overflow:auto}
+  #map{grid-template-columns:repeat(3,1fr);gap:12px 16px;margin-top:auto}
+  #map span{display:block}#map button.all{grid-template-columns:repeat(37,1fr)}
+  #scroll{flex:1;height:auto}
+}
+@media(max-width:600px){#tries{display:grid;grid-template-columns:1fr 1fr}#tries button{padding:8px 10px}table{font-size:14px}thead th{font-size:13px;padding:6px 6px}td button{padding:4px 6px}th:first-child{width:35%}}
+@media(prefers-reduced-motion:reduce){.lit,#map i.lit{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<div id="demo">
+  <section id="top">
+    <h1>Change a cell. Only what depends on it is recomputed.</h1>
+    <div id="tries">
+      <button id="cake">Cake costs $50 more</button>
+      <button id="guest">Add one guest</button>
+      <button id="same">Retype the same price</button>
+      <button id="hide">Hide “Per guest”</button>
+    </div>
+    <div>
+      <div id="count" aria-live="polite">Starting the engine</div>
+      <p id="why">Loading 250 KB of compiled Lean.</p>
+    </div>
+    <div id="map" aria-hidden="true"></div>
+  </section>
+  <section id="sheet" aria-label="Sample wedding budget">
+    <form id="bar" autocomplete="off">
+      <label for="cell" id="name">Cell</label>
+      <input id="cell" enterkeyhint="done" autocapitalize="characters" spellcheck="false" placeholder="Pick a cell to change it">
+      <button type="submit">Set</button>
+      <button type="button" id="undo" disabled>Undo</button>
+    </form>
+    <div id="big"></div>
+    <div id="scroll" tabindex="-1"><table id="rows">
+      <thead><tr><th>Sample wedding budget</th><th>Price</th><th>How many</th><th>Cost</th><th class="g">Per guest</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+</div>
+
+<section id="race" class="band">
+  <h2>The same engine on 100,536 cells</h2>
+  <p>A list of 33,400 orders with prices, quantities and totals. Both sides run on this device, now. The opponent computes every formula once and does nothing else, which is the fastest way to recompute everything.</p>
+  <div id="runs">
+    <div><button id="race-order">Change one order</button><div class="res" id="res-order" aria-live="polite"><p>Three formulas depend on it. Recomputing only those should win easily.</p></div></div>
+    <div><button id="race-rate">Change the tax rate every order uses</button><div class="res" id="res-rate" aria-live="polite"><p>A third of the sheet depends on it. Here the bookkeeping costs more than it saves, and the engine loses.</p></div></div>
+  </div>
+</section>
+
+<section class="band">
+  <div id="facts">
+    <div><h2>What is proved</h2><ul>
+      <li><strong>Never stale.</strong> After any edits to any valid sheet, every visible cell shows what recomputing everything from scratch would give.</li>
+      <li><strong>No needless work.</strong> No cell is recomputed twice in one update. A cell is recomputed only if something visible depends on it, and it is new or one of its direct inputs changed since last time.</li>
+      <li>The proofs are checked by Lean and are about the engine this page runs, not a copy or a model of it.</li></ul></div>
+    <div><h2>What isn't</h2><ul>
+      <li>The compiler that turned the Lean code into WebAssembly, and Lean's own runtime.</li>
+      <li>The part that reads the formulas you type. It is tested against a second spreadsheet, written separately.</li>
+      <li>This page, which only draws what the engine reports.</li>
+      <li>Speed. The proofs count recomputed formulas, not the bookkeeping around them.</li></ul></div>
+  </div>
+</section>
+</main>
+<script type="module" src="./page.js"></script>
+</body>
+</html>
