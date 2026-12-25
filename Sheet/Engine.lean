@@ -199,29 +199,41 @@ def sort (users : Array (List Cell)) (limit : Nat) (x : Sorting) (done : Nat) : 
       ((users.getD c []).foldl (Sorting.arrive (level.getD c 0 + 1)) { ready, missing, level }) (done + 1)
   | _, x => (x.level, done)
 
-def load (o : Outline V) : Option (State V) :=
-  let inputs := o.map fun e => match e.content with
+def inputsOf (o : Outline V) : Array (List Cell) :=
+  o.map fun e => match e.content with
     | .typed _ => []
     | .formula ds => ds
-  if inputs.all (fun ds => ds.all (· < o.size)) then
+
+def typedOf (o : Outline V) : Array (Option V) :=
+  o.map fun e => match e.content with
+    | .typed v => some v
+    | .formula _ => none
+
+/-- The levels, and how many cells could be given one. -/
+def levelsOf (inputs users : Array (List Cell)) : Array Nat × Nat :=
+  let missing := inputs.map List.length
+  let ready := (List.range inputs.size).filter fun c => missing.getD c 1 = 0
+  sort users inputs.size { ready, missing, level := .replicate inputs.size 0 } 0
+
+/-- Nothing computed, nothing needed, every formula dirty. -/
+def begin (o : Outline V) (plan : Plan) : State V :=
+  let levels := plan.level.foldl max 0 + 1
+  let typed := typedOf o
+  { plan, typed
+    visible := o.map (·.visible)
+    value := typed
+    dirty := typed.map (·.isNone)
+    need := .replicate o.size 0
+    queue := .replicate levels []
+    cursor := levels }
+
+def load (o : Outline V) : Option (State V) :=
+  let inputs := inputsOf o
+  if inputs.all fun ds => ds.all (· < o.size) then
     let users := usersOf inputs
-    let missing := inputs.map List.length
-    let ready := (List.range o.size).filter fun c => missing.getD c 1 = 0
-    let (level, done) := sort users o.size { ready, missing, level := .replicate o.size 0 } 0
+    let (level, done) := levelsOf inputs users
     if done = o.size then
-      let levels := level.foldl max 0 + 1
-      let typed := o.map fun e => match e.content with
-        | .typed v => some v
-        | .formula _ => none
-      let st : State V :=
-        { plan := { inputs, users, level }
-          typed
-          visible := o.map (·.visible)
-          value := typed
-          dirty := typed.map (·.isNone)
-          need := .replicate o.size 0
-          queue := .replicate levels []
-          cursor := levels }
+      let st := begin o { inputs, users, level }
       some (want st ((List.range o.size).filter fun c => st.visible.getD c false))
     else none
   else none
@@ -230,7 +242,7 @@ end Sheet.Impl
 
 namespace Sheet
 
-def impl : Engine where
+@[reducible] def impl : Engine where
   State := Impl.State
   load := Impl.load
   edit := Impl.edit
