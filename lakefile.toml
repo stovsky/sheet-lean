@@ -1,9 +1,12 @@
 name = "sheet"
 version = "0.1.0"
-defaultTargets = ["Sheet"]
+defaultTargets = ["Sheet", "App"]
 
 [[lean_lib]]
 name = "Sheet"
+
+[[lean_lib]]
+name = "App"
 
 [[lean_lib]]
 name = "Tests"
@@ -12,3 +15,7 @@ roots = ["Tests.Fuzz"]
 [[lean_exe]]
 name = "fuzz"
 root = "Tests.FuzzMain"
+
+[[lean_exe]]
+name = "bench"
+root = "Tests.Bench"
